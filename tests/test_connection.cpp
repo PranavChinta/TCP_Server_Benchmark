@@ -164,6 +164,15 @@ void slow_clients_do_not_block_others() {
   expect_bytes(half.get(), frame("abcdefghij"));
 }
 
+// Shorter messages after longer ones must not carry leftover bytes.
+void sizes_can_shrink_and_grow() {
+  const std::uint16_t port = start_server();
+  const UniqueFd client = connect_to(port);
+  for (std::size_t size : {50000u, 2u, 0u, 300u, 80000u, 1u}) {
+    expect_echo(client.get(), std::string(size, static_cast<char>('a' + size % 26)));
+  }
+}
+
 void survives_many_clients_and_disconnects() {
   const std::uint16_t port = start_server();
   {
@@ -191,6 +200,7 @@ int main() {
   CHECK(end_after(header_for(5) + "ab") == SessionEnd::Truncated);
   CHECK(end_after(header_for(kMaxPayload + 1)) == SessionEnd::TooLarge);
   slow_clients_do_not_block_others();
+  sizes_can_shrink_and_grow();
   survives_many_clients_and_disconnects();
   return 0;
 }

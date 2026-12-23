@@ -1,0 +1,9 @@
+build,server,conns,start_mib,idle_mib,after_close_mib
+before,blocking,1,3.97,3.97,3.97
+after,blocking,1,3.89,4.9,3.89
+before,per-client,100,3.96,17.73,17.04
+after,per-client,100,3.97,105.24,17.05
+before,pool,100,4.85,17.74,17.74
+after,pool,100,4.86,105.25,17.75
+before,epoll,100,3.97,4.98,4.98
+after,epoll,100,3.98,104.38,3.99

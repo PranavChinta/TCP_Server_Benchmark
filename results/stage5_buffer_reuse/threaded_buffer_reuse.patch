@@ -1,0 +1,39 @@
+diff --git a/src/echo_session.cpp b/src/echo_session.cpp
+index 6bdc9e6..9b45d5e 100644
+--- a/src/echo_session.cpp
++++ b/src/echo_session.cpp
+@@ -10,6 +10,10 @@
+ namespace tcpbench {
+ 
+ SessionEnd serve_client(int fd) {
++  // Reused for every message. It only grows, so nothing is allocated or
++  // zero-filled again unless a larger message arrives.
++  std::vector<unsigned char> buffer;
++
+   while (true) {
+     Header header;
+     switch (read_exact(fd, header.data(), header.size())) {
+@@ -24,17 +28,19 @@ SessionEnd serve_client(int fd) {
+     if (length > kMaxPayload) return SessionEnd::TooLarge;
+ 
+     // Header and payload share one buffer so the reply goes out in one send.
+-    std::vector<unsigned char> frame(kHeaderSize + length);
+-    std::copy(header.begin(), header.end(), frame.begin());
++    // Only the first `frame_size` bytes belong to this message.
++    const std::size_t frame_size = kHeaderSize + length;
++    if (buffer.size() < frame_size) buffer.resize(frame_size);
++    std::copy(header.begin(), header.end(), buffer.begin());
+ 
+-    switch (read_exact(fd, frame.data() + kHeaderSize, length)) {
++    switch (read_exact(fd, buffer.data() + kHeaderSize, length)) {
+       case IoStatus::Ok: break;
+       case IoStatus::Eof:  // header arrived but no payload: still mid-frame
+       case IoStatus::Truncated: return SessionEnd::Truncated;
+       case IoStatus::Error: return SessionEnd::IoError;
+     }
+ 
+-    if (write_all(fd, frame.data(), frame.size()) != IoStatus::Ok) {
++    if (write_all(fd, buffer.data(), frame_size) != IoStatus::Ok) {
+       return SessionEnd::IoError;
+     }
+   }

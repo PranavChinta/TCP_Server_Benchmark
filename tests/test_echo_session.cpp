@@ -53,6 +53,11 @@ int main() {
   const std::string largest = frame(std::string(kMaxPayload, 'z'));
   CHECK(run_session(largest, largest) == SessionEnd::ClientClosed);
 
+  // Shorter messages after longer ones must not carry leftover bytes.
+  const std::string shrinking = frame(std::string(50000, 'a')) + frame("bc") +
+                                frame("") + frame(std::string(300, 'd'));
+  CHECK(run_session(shrinking, shrinking) == SessionEnd::ClientClosed);
+
   CHECK(run_session("", "") == SessionEnd::ClientClosed);
   CHECK(run_session(std::string(2, '\0'), "") == SessionEnd::Truncated);
   CHECK(run_session(header_for(5), "") == SessionEnd::Truncated);

@@ -1,0 +1,139 @@
+diff --git a/include/tcpbench/connection.hpp b/include/tcpbench/connection.hpp
+index 0d69fcf..bc6ead0 100644
+--- a/include/tcpbench/connection.hpp
++++ b/include/tcpbench/connection.hpp
+@@ -9,6 +9,14 @@
+ 
+ namespace tcpbench {
+ 
++using Buffer = std::vector<unsigned char>;
++
++// Buffers waiting to be reused, shared by all connections of one event loop.
++// The last one returned is taken first, because it is likely still in cache.
++// At most 8 x 128 KiB (1 MiB) is held.
++constexpr std::size_t kMaxSpareBuffers = 8;
++constexpr std::size_t kMaxSpareCapacity = 128 * 1024;
++
+ // One client on a nonblocking socket. It remembers how far it got, so it can
+ // stop whenever the socket is not ready and continue later.
+ //
+@@ -16,7 +24,9 @@ namespace tcpbench {
+ // while a reply is unsent is the backpressure.
+ class Connection {
+  public:
+-  explicit Connection(UniqueFd fd) : fd_(std::move(fd)) {}
++  // `spares` must outlive the connection.
++  Connection(UniqueFd fd, std::vector<Buffer>& spares)
++      : fd_(std::move(fd)), spares_(&spares) {}
+ 
+   // Call when the socket is ready. Moves at most one frame forward without
+   // waiting. Returns false when the connection should be closed.
+@@ -35,7 +45,9 @@ class Connection {
+ 
+   UniqueFd fd_;
+   Header header_{};
+-  std::vector<unsigned char> frame_;  // empty until the header is complete
++  std::vector<Buffer>* spares_;
++  Buffer buffer_;                     // held only while handling a message
++  std::size_t frame_size_ = 0;        // 0 until the header is complete
+   std::size_t done_ = 0;              // bytes received or sent so far
+   bool sending_ = false;
+   SessionEnd end_ = SessionEnd::ClientClosed;
+diff --git a/src/connection.cpp b/src/connection.cpp
+index 04f6d4d..0dc470c 100644
+--- a/src/connection.cpp
++++ b/src/connection.cpp
+@@ -6,6 +6,7 @@
+ #include <algorithm>
+ #include <cerrno>
+ #include <cstdint>
++#include <utility>
+ 
+ namespace tcpbench {
+ 
+@@ -15,9 +16,9 @@ bool Connection::on_ready() {
+ 
+ bool Connection::receive_frame() {
+   while (true) {
+-    const bool in_header = frame_.empty();
+-    unsigned char* target = in_header ? header_.data() : frame_.data();
+-    const std::size_t size = in_header ? header_.size() : frame_.size();
++    const bool in_header = frame_size_ == 0;
++    unsigned char* target = in_header ? header_.data() : buffer_.data();
++    const std::size_t size = in_header ? header_.size() : frame_size_;
+ 
+     if (done_ < size) {
+       const ssize_t n = ::recv(fd_.get(), target + done_, size - done_, 0);
+@@ -36,8 +37,13 @@ bool Connection::receive_frame() {
+       // Check the length before allocating: it comes from an untrusted peer.
+       const std::uint32_t length = decode_length(header_);
+       if (length > kMaxPayload) return finish(SessionEnd::TooLarge);
+-      frame_.resize(kHeaderSize + length);
+-      std::copy(header_.begin(), header_.end(), frame_.begin());
++      frame_size_ = kHeaderSize + length;
++      if (!spares_->empty()) {
++        buffer_ = std::move(spares_->back());
++        spares_->pop_back();
++      }
++      if (buffer_.size() < frame_size_) buffer_.resize(frame_size_);
++      std::copy(header_.begin(), header_.end(), buffer_.begin());
+     } else {
+       sending_ = true;
+       done_ = 0;
+@@ -47,9 +53,9 @@ bool Connection::receive_frame() {
+ }
+ 
+ bool Connection::send_frame() {
+-  while (done_ < frame_.size()) {
+-    const ssize_t n = ::send(fd_.get(), frame_.data() + done_,
+-                             frame_.size() - done_, MSG_NOSIGNAL);
++  while (done_ < frame_size_) {
++    const ssize_t n = ::send(fd_.get(), buffer_.data() + done_,
++                             frame_size_ - done_, MSG_NOSIGNAL);
+     if (n >= 0) {
+       done_ += static_cast<std::size_t>(n);
+     } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+@@ -58,8 +64,12 @@ bool Connection::send_frame() {
+       return finish(SessionEnd::IoError);
+     }
+   }
+-  // Free the memory, like the Stage 1-2 servers, which allocate per message.
+-  std::vector<unsigned char>().swap(frame_);
++  if (spares_->size() < kMaxSpareBuffers &&
++      buffer_.capacity() <= kMaxSpareCapacity) {
++    spares_->push_back(std::move(buffer_));
++  }
++  buffer_ = Buffer();  // an idle connection holds no buffer
++  frame_size_ = 0;     // the next bytes are a header
+   done_ = 0;
+   sending_ = false;
+   return true;
+diff --git a/src/event_loop.cpp b/src/event_loop.cpp
+index c779b53..7186bd6 100644
+--- a/src/event_loop.cpp
++++ b/src/event_loop.cpp
+@@ -11,6 +11,7 @@
+ #include <exception>
+ #include <unordered_map>
+ #include <utility>
++#include <vector>
+ 
+ #include "tcpbench/connection.hpp"
+ #include "tcpbench/server_common.hpp"
+@@ -47,6 +48,7 @@ void run_event_loop(int listener) {
+   }
+   if (!watch(epoll.get(), EPOLL_CTL_ADD, listener, EPOLLIN)) return;
+ 
++  std::vector<Buffer> spares;
+   std::unordered_map<int, Connection> connections;  // keyed by descriptor
+   bool accept_paused = false;
+   Clock::time_point resume_at;
+@@ -78,7 +80,7 @@ void run_event_loop(int listener) {
+           set_nodelay(client.get());
+           const int client_fd = client.get();
+           if (watch(epoll.get(), EPOLL_CTL_ADD, client_fd, EPOLLIN)) {
+-            connections.emplace(client_fd, Connection(std::move(client)));
++            connections.emplace(client_fd, Connection(std::move(client), spares));
+           }
+         } else if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS ||
+                    errno == ENOMEM) {
