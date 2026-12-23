@@ -80,16 +80,18 @@ UniqueFd make_listener(const ServerOptions& options) {
   return fd;
 }
 
+void set_nodelay(int fd) {
+  const int on = 1;
+  if (::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on) < 0) {
+    std::perror("setsockopt(TCP_NODELAY)");
+  }
+}
+
 UniqueFd accept_client(int listener) {
   while (true) {
     UniqueFd client(::accept(listener, nullptr, nullptr));
     if (client.valid()) {
-      // Send small replies immediately (disables Nagle's algorithm).
-      const int on = 1;
-      if (::setsockopt(client.get(), IPPROTO_TCP, TCP_NODELAY, &on,
-                       sizeof on) < 0) {
-        std::perror("setsockopt(TCP_NODELAY)");
-      }
+      set_nodelay(client.get());
       return client;
     }
 

@@ -1,12 +1,13 @@
 # C++ TCP Server Benchmark
 
-C++17 echo servers on Linux, built in stages. Current: **Stage 2**.
+C++17 echo servers on Linux, built in stages. Current: **Stage 3**.
 
 | Server | Model |
 |---|---|
 | `blocking_server` | one client at a time |
 | `thread_per_client_server` | a new thread for each connection |
 | `thread_pool_server` | fixed workers and a bounded queue; a worker stays with its client until disconnect |
+| `epoll_server` | one thread, nonblocking sockets, level-triggered `epoll` |
 
 ## Protocol
 
@@ -36,6 +37,7 @@ ctest --test-dir ~/build/tcpbench-tsan --output-on-failure
 ~/build/tcpbench/blocking_server [--host 127.0.0.1] [--port 9000]
 ~/build/tcpbench/thread_per_client_server [--host 127.0.0.1] [--port 9000]
 ~/build/tcpbench/thread_pool_server [--host 127.0.0.1] [--port 9000] [--threads N] [--queue 64]
+~/build/tcpbench/epoll_server [--host 127.0.0.1] [--port 9000]
 ```
 
 `--threads` defaults to the CPU count.

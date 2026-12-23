@@ -23,18 +23,22 @@ add_library(tcpbench_core
   src/protocol.cpp
   src/echo_session.cpp
   src/server_common.cpp
-  src/thread_pool.cpp)
+  src/thread_pool.cpp
+  src/connection.cpp
+  src/event_loop.cpp)
 target_include_directories(tcpbench_core PUBLIC include)
 target_compile_options(tcpbench_core PUBLIC -Wall -Wextra -Wpedantic)
 target_link_libraries(tcpbench_core PUBLIC Threads::Threads)
 
-foreach(name blocking_server thread_per_client_server thread_pool_server)
+foreach(name blocking_server thread_per_client_server thread_pool_server
+             epoll_server)
   add_executable(${name} src/${name}.cpp)
   target_link_libraries(${name} PRIVATE tcpbench_core)
 endforeach()
 
 enable_testing()
-foreach(name test_protocol test_io test_echo_session test_thread_pool)
+foreach(name test_protocol test_io test_echo_session test_thread_pool
+             test_connection)
   add_executable(${name} tests/${name}.cpp)
   target_link_libraries(${name} PRIVATE tcpbench_core)
   add_test(NAME ${name} COMMAND ${name})
