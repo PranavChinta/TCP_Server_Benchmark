@@ -1,0 +1,30 @@
+# C++ TCP Server Benchmark
+
+C++17 echo servers on Linux, built in stages. Current: **Stage 1**, a blocking
+server that handles one client at a time.
+
+## Protocol
+
+4-byte unsigned big-endian payload length, then the payload. Maximum payload is
+1 MiB; empty payloads are allowed. A longer announced length closes the
+connection.
+
+## Build and test (Linux)
+
+```sh
+cmake -S . -B ~/build/tcpbench
+cmake --build ~/build/tcpbench
+ctest --test-dir ~/build/tcpbench --output-on-failure
+```
+
+## Run
+
+```sh
+~/build/tcpbench/blocking_server [--host 127.0.0.1] [--port 9000]
+```
+
+In a second terminal:
+
+```sh
+printf '\0\0\0\5hello' | nc -N 127.0.0.1 9000 | od -c
+```
