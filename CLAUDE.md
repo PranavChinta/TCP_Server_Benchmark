@@ -12,20 +12,15 @@ one protocol: 4-byte unsigned big-endian length, then payload (max 1 MiB).
 | 2 | Thread-per-client and thread pool servers | Done |
 | 3 | Nonblocking `epoll` server | Done |
 | 4 | Load generator: throughput, p50/p95/p99, CPU use | Done |
-| 5 | Profile with `perf`, optimize, re-measure | In progress |
-| 6 | Compare architectures across client counts and message sizes | Not started |
+| 5 | Profile with `perf`, optimize, re-measure | Done |
+| 6 | Compare architectures across client counts and message sizes | Done |
 
-Stage 5 so far: profiled (most server CPU time is in the kernel). Results and
-pass rules are in `results/stage5_*/`:
+Stage 5: profiled (most server CPU time is in the kernel). Buffer reuse was not
+adopted. One `recv` per message was kept for `epoll` only, so say that in any
+comparison. Batched replies were skipped. See `results/stage5_*/`.
 
-- Buffer reuse: not adopted (little or no gain, more idle memory).
-- One `recv` per message (8 KiB read buffer): kept for `epoll` only, about 5%
-  less CPU per message at 64 B. The threaded servers showed no clear gain and
-  still use two `recv` calls. Say so when comparing them in Stage 6.
-
-Next proposed change: batched replies (needs several messages in flight in the
-load generator). Not started. The blocking server can be left out of full
-before/after runs.
+Stage 6: results and limitations are in `README.md`; data and script are in
+`results/stage6/`.
 
 ## Build and test
 
