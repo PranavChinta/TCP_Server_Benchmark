@@ -1,6 +1,18 @@
 # C++ TCP Server Benchmark
 
-C++17 echo servers on Linux, built in stages. Current: **Stage 3**.
+C++17 echo servers on Linux, built in stages. Current: **Stage 4**.
+
+## Load generator
+
+```sh
+~/build/tcpbench/load_generator --connections 10 --size 64 --threads 1 \
+  --warmup 2 --duration 10 --server-pid "$(pgrep -n epoll_server)"
+```
+
+Each connection waits for its echo before sending again, so a stalled server
+also receives fewer requests and tail latency can look better than it would
+for independent users (coordinated omission). Run it on an otherwise idle
+machine, and give it more `--threads` to check it is not the limit.
 
 | Server | Model |
 |---|---|
