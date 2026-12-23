@@ -20,6 +20,7 @@ find_package(Threads REQUIRED)
 
 add_library(tcpbench_core
   src/io.cpp
+  src/read_buffer.cpp
   src/protocol.cpp
   src/echo_session.cpp
   src/server_common.cpp

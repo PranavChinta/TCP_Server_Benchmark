@@ -1,0 +1,17 @@
+build,server,conns,start_mib,idle_mib,after_close_mib,size
+before,blocking,1,3.87,3.87,3.87,64
+after,blocking,1,3.97,3.98,3.98,64
+before,per-client,100,3.96,5.23,4.54,64
+after,per-client,100,3.96,6.01,4.57,64
+before,pool,100,4.86,5.25,5.25,64
+after,pool,100,4.85,6.02,6.02,64
+before,epoll,100,3.95,3.96,3.96,64
+after,epoll,100,3.97,4.38,4.38,64
+before,blocking,1,3.85,3.85,3.85,1048576
+after,blocking,1,3.96,3.97,3.97,1048576
+before,per-client,100,3.96,17.73,17.04,1048576
+after,per-client,100,3.96,18.51,17.07,1048576
+before,pool,100,4.86,17.75,17.75,1048576
+after,pool,100,4.85,18.52,18.52,1048576
+before,epoll,100,3.97,4.98,4.98,1048576
+after,epoll,100,3.93,5.72,5.72,1048576

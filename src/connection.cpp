@@ -10,7 +10,11 @@
 namespace tcpbench {
 
 bool Connection::on_ready() {
-  return sending_ ? send_frame() : receive_frame();
+  bool ok = sending_ ? send_frame() : receive_frame();
+  // epoll cannot see bytes we have already read, so frames waiting in our own
+  // buffer must be handled now. Stops if a reply gets stuck (backpressure).
+  while (ok && !sending_ && input_.has_frame()) ok = receive_frame();
+  return ok;
 }
 
 bool Connection::receive_frame() {
@@ -20,7 +24,7 @@ bool Connection::receive_frame() {
     const std::size_t size = in_header ? header_.size() : frame_.size();
 
     if (done_ < size) {
-      const ssize_t n = ::recv(fd_.get(), target + done_, size - done_, 0);
+      const ssize_t n = input_.read(fd_.get(), target + done_, size - done_);
       if (n > 0) {
         done_ += static_cast<std::size_t>(n);
       } else if (n == 0) {

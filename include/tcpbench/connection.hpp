@@ -5,6 +5,7 @@
 
 #include "tcpbench/echo_session.hpp"
 #include "tcpbench/protocol.hpp"
+#include "tcpbench/read_buffer.hpp"
 #include "tcpbench/unique_fd.hpp"
 
 namespace tcpbench {
@@ -18,8 +19,9 @@ class Connection {
  public:
   explicit Connection(UniqueFd fd) : fd_(std::move(fd)) {}
 
-  // Call when the socket is ready. Moves at most one frame forward without
-  // waiting. Returns false when the connection should be closed.
+  // Call when the socket is ready. Handles one frame, plus any complete frames
+  // that arrived with it, without waiting. Returns false when the connection
+  // should be closed.
   bool on_ready();
 
   // True: wait until writable. False: wait until readable.
@@ -34,6 +36,7 @@ class Connection {
   bool finish(SessionEnd reason);
 
   UniqueFd fd_;
+  ReadBuffer input_;
   Header header_{};
   std::vector<unsigned char> frame_;  // empty until the header is complete
   std::size_t done_ = 0;              // bytes received or sent so far

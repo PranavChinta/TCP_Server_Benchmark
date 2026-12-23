@@ -15,11 +15,17 @@ one protocol: 4-byte unsigned big-endian length, then payload (max 1 MiB).
 | 5 | Profile with `perf`, optimize, re-measure | In progress |
 | 6 | Compare architectures across client counts and message sizes | Not started |
 
-Stage 5 so far: profiled (most server CPU time is in the kernel). Buffer reuse
-was tried, measured and not adopted: little or no gain, and more idle memory
-(see `results/stage5_buffer_reuse/`). All servers use the Stage 4 receive code.
-Next proposed change: one `recv` per message, then batched replies (needs
-several messages in flight in the load generator). Not started.
+Stage 5 so far: profiled (most server CPU time is in the kernel). Results and
+pass rules are in `results/stage5_*/`:
+
+- Buffer reuse: not adopted (little or no gain, more idle memory).
+- One `recv` per message (8 KiB read buffer): kept for `epoll` only, about 5%
+  less CPU per message at 64 B. The threaded servers showed no clear gain and
+  still use two `recv` calls. Say so when comparing them in Stage 6.
+
+Next proposed change: batched replies (needs several messages in flight in the
+load generator). Not started. The blocking server can be left out of full
+before/after runs.
 
 ## Build and test
 

@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <thread>
@@ -66,13 +67,15 @@ void resumes_after_single_bytes() {
   expect_bytes(pair.client.get(), frame("hello"));
 }
 
-void handles_one_frame_per_call() {
+// epoll would not report the second frame again, so one call must answer both.
+void answers_all_buffered_frames() {
   Pair pair;
-  send_bytes(pair.client.get(), frame("") + frame("two"));
+  send_bytes(pair.client.get(), frame("") + frame("two") + header_for(3) + "th");
   CHECK(pair.server->on_ready());
-  expect_bytes(pair.client.get(), frame(""));
+  expect_bytes(pair.client.get(), frame("") + frame("two"));
+  send_bytes(pair.client.get(), "r");  // completes the third
   CHECK(pair.server->on_ready());
-  expect_bytes(pair.client.get(), frame("two"));
+  expect_bytes(pair.client.get(), frame("thr"));
 }
 
 void stops_reading_until_reply_is_sent() {
@@ -173,6 +176,46 @@ void sizes_can_shrink_and_grow() {
   }
 }
 
+// A client may send many requests before reading any reply.
+void answers_requests_sent_together() {
+  const std::uint16_t port = start_server();
+  std::string many;
+  for (int i = 0; i < 2000; ++i) many += frame("n" + std::to_string(i));
+  {
+    const UniqueFd client = connect_to(port);
+    send_bytes(client.get(), many);
+    expect_bytes(client.get(), many);
+  }
+  {
+    // The first reply gets stuck because the client is not reading yet.
+    const UniqueFd client = connect_to(port);
+    const std::string input = frame(std::string(kMaxPayload, 'b')) + many +
+                              frame(std::string(kMaxPayload, 'c')) + many;
+    std::thread writer([&] { send_bytes(client.get(), input); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    expect_bytes(client.get(), input);
+    writer.join();
+  }
+  {
+    // A bad length right behind a good frame must still close the connection.
+    const UniqueFd client = connect_to(port);
+    send_bytes(client.get(), frame("ok") + header_for(kMaxPayload + 1));
+    expect_bytes(client.get(), frame("ok"));
+    char byte;
+    CHECK(read_exact(client.get(), &byte, 1) == IoStatus::Eof);
+  }
+}
+
+void handles_sizes_around_the_read_buffer() {
+  const std::uint16_t port = start_server();
+  const UniqueFd client = connect_to(port);
+  const std::size_t capacity = ReadBuffer::kCapacity;
+  for (std::size_t size = capacity - 6; size <= capacity + 6; ++size) {
+    expect_echo(client.get(), std::string(size, 'e'));
+    expect_echo(client.get(), "small");
+  }
+}
+
 void survives_many_clients_and_disconnects() {
   const std::uint16_t port = start_server();
   {
@@ -193,7 +236,7 @@ void survives_many_clients_and_disconnects() {
 
 int main() {
   resumes_after_single_bytes();
-  handles_one_frame_per_call();
+  answers_all_buffered_frames();
   stops_reading_until_reply_is_sent();
   CHECK(end_after("") == SessionEnd::ClientClosed);
   CHECK(end_after(std::string(2, '\0')) == SessionEnd::Truncated);
@@ -201,6 +244,8 @@ int main() {
   CHECK(end_after(header_for(kMaxPayload + 1)) == SessionEnd::TooLarge);
   slow_clients_do_not_block_others();
   sizes_can_shrink_and_grow();
+  answers_requests_sent_together();
+  handles_sizes_around_the_read_buffer();
   survives_many_clients_and_disconnects();
   return 0;
 }

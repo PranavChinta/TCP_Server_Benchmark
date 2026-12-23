@@ -78,7 +78,7 @@ void run_event_loop(int listener) {
           set_nodelay(client.get());
           const int client_fd = client.get();
           if (watch(epoll.get(), EPOLL_CTL_ADD, client_fd, EPOLLIN)) {
-            connections.emplace(client_fd, Connection(std::move(client)));
+            connections.try_emplace(client_fd, std::move(client));
           }
         } else if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS ||
                    errno == ENOMEM) {

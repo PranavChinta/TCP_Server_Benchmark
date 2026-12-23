@@ -1,0 +1,115 @@
+diff --git a/include/tcpbench/io.hpp b/include/tcpbench/io.hpp
+index b224b41..29badb3 100644
+--- a/include/tcpbench/io.hpp
++++ b/include/tcpbench/io.hpp
+@@ -2,6 +2,8 @@
+ 
+ #include <cstddef>
+ 
++#include "tcpbench/read_buffer.hpp"
++
+ namespace tcpbench {
+ 
+ enum class IoStatus {
+@@ -14,6 +16,9 @@ enum class IoStatus {
+ // Reads exactly `size` bytes from a blocking socket.
+ IoStatus read_exact(int fd, void* buffer, std::size_t size);
+ 
++// The same, but reads through `input`, which may hold bytes already received.
++IoStatus read_exact(int fd, ReadBuffer& input, void* buffer, std::size_t size);
++
+ // Writes exactly `size` bytes to a blocking socket.
+ IoStatus write_all(int fd, const void* buffer, std::size_t size);
+ 
+diff --git a/src/echo_session.cpp b/src/echo_session.cpp
+index 6bdc9e6..98a74a5 100644
+--- a/src/echo_session.cpp
++++ b/src/echo_session.cpp
+@@ -6,13 +6,15 @@
+ 
+ #include "tcpbench/io.hpp"
+ #include "tcpbench/protocol.hpp"
++#include "tcpbench/read_buffer.hpp"
+ 
+ namespace tcpbench {
+ 
+ SessionEnd serve_client(int fd) {
++  ReadBuffer input;  // usually gets a header and its payload in one recv
+   while (true) {
+     Header header;
+-    switch (read_exact(fd, header.data(), header.size())) {
++    switch (read_exact(fd, input, header.data(), header.size())) {
+       case IoStatus::Ok: break;
+       case IoStatus::Eof: return SessionEnd::ClientClosed;
+       case IoStatus::Truncated: return SessionEnd::Truncated;
+@@ -27,7 +29,7 @@ SessionEnd serve_client(int fd) {
+     std::vector<unsigned char> frame(kHeaderSize + length);
+     std::copy(header.begin(), header.end(), frame.begin());
+ 
+-    switch (read_exact(fd, frame.data() + kHeaderSize, length)) {
++    switch (read_exact(fd, input, frame.data() + kHeaderSize, length)) {
+       case IoStatus::Ok: break;
+       case IoStatus::Eof:  // header arrived but no payload: still mid-frame
+       case IoStatus::Truncated: return SessionEnd::Truncated;
+diff --git a/src/io.cpp b/src/io.cpp
+index dfedead..5e7eb30 100644
+--- a/src/io.cpp
++++ b/src/io.cpp
+@@ -6,12 +6,15 @@
+ #include <cerrno>
+ 
+ namespace tcpbench {
++namespace {
+ 
+-IoStatus read_exact(int fd, void* buffer, std::size_t size) {
++// `read` works like recv(), given where to put the bytes and how many to get.
++template <typename Read>
++IoStatus read_exact_with(Read read, void* buffer, std::size_t size) {
+   char* out = static_cast<char*>(buffer);
+   std::size_t done = 0;
+   while (done < size) {
+-    const ssize_t n = ::recv(fd, out + done, size - done, 0);
++    const ssize_t n = read(out + done, size - done);
+     if (n > 0) {
+       done += static_cast<std::size_t>(n);
+     } else if (n == 0) {
+@@ -23,6 +26,20 @@ IoStatus read_exact(int fd, void* buffer, std::size_t size) {
+   return IoStatus::Ok;
+ }
+ 
++}  // namespace
++
++IoStatus read_exact(int fd, void* buffer, std::size_t size) {
++  return read_exact_with(
++      [fd](void* out, std::size_t n) { return ::recv(fd, out, n, 0); }, buffer,
++      size);
++}
++
++IoStatus read_exact(int fd, ReadBuffer& input, void* buffer, std::size_t size) {
++  return read_exact_with(
++      [&](void* out, std::size_t n) { return input.read(fd, out, n); }, buffer,
++      size);
++}
++
+ IoStatus write_all(int fd, const void* buffer, std::size_t size) {
+   const char* in = static_cast<const char*>(buffer);
+   std::size_t done = 0;
+diff --git a/tests/test_echo_session.cpp b/tests/test_echo_session.cpp
+index a13f4b4..df03076 100644
+--- a/tests/test_echo_session.cpp
++++ b/tests/test_echo_session.cpp
+@@ -58,6 +58,14 @@ int main() {
+                                 frame("") + frame(std::string(300, 'd'));
+   CHECK(run_session(shrinking, shrinking) == SessionEnd::ClientClosed);
+ 
++  // Frames that end just before, at and after the read buffer's edge.
++  std::string edges;
++  for (std::size_t size = ReadBuffer::kCapacity - 6;
++       size <= ReadBuffer::kCapacity + 6; ++size) {
++    edges += frame(std::string(size, 'e')) + frame("small");
++  }
++  CHECK(run_session(edges, edges) == SessionEnd::ClientClosed);
++
+   CHECK(run_session("", "") == SessionEnd::ClientClosed);
+   CHECK(run_session(std::string(2, '\0'), "") == SessionEnd::Truncated);
+   CHECK(run_session(header_for(5), "") == SessionEnd::Truncated);
